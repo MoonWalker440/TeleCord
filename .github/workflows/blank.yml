@@ -1,0 +1,75 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack TeleCord ZIP if present
+        run: |
+          set -e
+          ZIP_FILE=$(find . -maxdepth 2 -name "TeleCord*.zip" | head -n 1 || true)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Found ZIP: $ZIP_FILE"
+            mkdir -p /tmp/repo_unzip
+            unzip -q -o "$ZIP_FILE" -d /tmp/repo_unzip
+            if [ -f /tmp/repo_unzip/settings.gradle.kts ]; then
+              cp -rn /tmp/repo_unzip/. .
+            else
+              SUB_DIR=$(find /tmp/repo_unzip -maxdepth 2 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1 || true)
+              if [ -n "$SUB_DIR" ]; then
+                cp -rn "$SUB_DIR"/. .
+              fi
+            fi
+          fi
+          ls -la
+          test -f settings.gradle.kts
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+
+      - name: Assemble debug APK
+        run: |
+          if [ -x ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
+
+      - name: Run unit tests
+        run: |
+          if [ -x ./gradlew ]; then
+            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+          else
+            gradle :app:testDebugUnitTest --no-daemon --stacktrace
+          fi
+
+      - name: Upload debug APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telecord-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 7
