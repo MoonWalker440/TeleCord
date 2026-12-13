@@ -24,11 +24,13 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The runner already ships an Android SDK (ANDROID_HOME). Use it directly;
+      # android-actions/setup-android tries to re-download cmdline-tools and fails.
       - name: Install Android SDK platform 36
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0"
 
       # Uses the project's Gradle wrapper (Gradle 9.4 for AGP 9.1)
       - name: Setup Gradle
