@@ -61,6 +61,18 @@ jobs:
         with:
           cache-disabled: true
 
+      # Pack Vencord inside the APK so the first launch of a fresh install needs no network.
+      - name: Bundle Vencord into the app
+        working-directory: ${{ env.PROJECT_ROOT }}
+        run: |
+          mkdir -p app/src/main/assets/vencord
+          for f in browser.js browser.css; do
+            curl -fL --retry 5 --retry-delay 3 -o "app/src/main/assets/vencord/$f" \
+              "https://github.com/Vendicated/Vencord/releases/download/devbuild/$f" \
+              || echo "::warning::could not bundle $f (app will download it on first start)"
+          done
+          ls -la app/src/main/assets/vencord
+
       - name: Assemble release APK (signed with the project's permanent key)
         working-directory: ${{ env.PROJECT_ROOT }}
         run: |
