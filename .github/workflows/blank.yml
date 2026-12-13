@@ -32,13 +32,37 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-36" "build-tools;36.0.0"
 
-      # Uses the project's Gradle wrapper (Gradle 9.4 for AGP 9.1)
+      # The Vendroid project may sit at the repo root, in a subfolder (e.g. Vendroid-main/),
+      # or inside an uploaded zip. Find the folder that contains gradlew.
+      - name: Locate project root
+        run: |
+          ROOT=$(find . -maxdepth 3 -name gradlew -not -path './.git/*' | head -n 1 | xargs -r dirname)
+          if [ -z "$ROOT" ]; then
+            ZIP=$(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*' | head -n 1)
+            if [ -n "$ZIP" ]; then
+              echo "No gradlew in repo, unpacking $ZIP"
+              mkdir -p /tmp/proj
+              unzip -q -o "$ZIP" -d /tmp/proj
+              ROOT=$(find /tmp/proj -maxdepth 3 -name gradlew | head -n 1 | xargs -r dirname)
+            fi
+          fi
+          if [ -z "$ROOT" ]; then
+            echo "::error::gradlew not found. Commit the whole Vendroid project (gradlew, gradle/wrapper, app/, settings.gradle) to the repo."
+            ls -la
+            exit 1
+          fi
+          echo "Project root: $ROOT"
+          echo "PROJECT_ROOT=$(realpath "$ROOT")" >> "$GITHUB_ENV"
+          ls -la "$ROOT"
+          test -f "$ROOT/gradle/wrapper/gradle-wrapper.jar" || { echo "::error::gradle/wrapper/gradle-wrapper.jar is missing from the repo"; exit 1; }
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: true
 
       - name: Assemble debug APK
+        working-directory: ${{ env.PROJECT_ROOT }}
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
@@ -48,5 +72,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vendroid-entiny-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_ROOT }}/app/build/outputs/apk/debug/*.apk
           retention-days: 14
