@@ -32,7 +32,7 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
 
-      # The Vendroid project may sit at the repo root, in a subfolder (e.g. Vendroid-main/),
+      # The Telecord project may sit at the repo root, in a subfolder (e.g. Vendroid-main/),
       # or inside an uploaded zip. Find the folder that contains gradlew.
       - name: Locate project root
         run: |
@@ -47,7 +47,7 @@ jobs:
             fi
           fi
           if [ -z "$ROOT" ]; then
-            echo "::error::gradlew not found. Commit the whole Vendroid project (gradlew, gradle/wrapper, app/, settings.gradle) to the repo."
+            echo "::error::gradlew not found. Commit the whole Telecord project (gradlew, gradle/wrapper, app/, settings.gradle) to the repo."
             ls -la
             exit 1
           fi
@@ -60,18 +60,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: true
-
-      # Pack Vencord inside the APK so the first launch of a fresh install needs no network.
-      - name: Bundle Vencord into the app
-        working-directory: ${{ env.PROJECT_ROOT }}
-        run: |
-          mkdir -p app/src/main/assets/vencord
-          for f in browser.js browser.css; do
-            curl -fL --retry 5 --retry-delay 3 -o "app/src/main/assets/vencord/$f" \
-              "https://github.com/Vendicated/Vencord/releases/download/devbuild/$f" \
-              || echo "::warning::could not bundle $f (app will download it on first start)"
-          done
-          ls -la app/src/main/assets/vencord
 
       - name: Assemble release APK (signed with the project's permanent key)
         working-directory: ${{ env.PROJECT_ROOT }}
