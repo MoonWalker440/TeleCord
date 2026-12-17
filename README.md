@@ -1,46 +1,100 @@
 <p align="center"><img src="app/src/main/res/drawable-nodpi/ic_telecord_logo.png" width="128" alt="Telecord"></p>
 
-# Telecord
+<h1 align="center">Telecord</h1>
 
-A native Kotlin / Jetpack Compose Discord client with a Telegram-style layout.
-Servers behave like Telegram groups with topics, DMs like chats, and your own folders sit on top as tabs.
+<p align="center">A native Kotlin Discord client with a Telegram-style layout. Servers behave like Telegram groups with topics, DMs like chats, and your own folders sit on top as tabs. 💬</p>
 
-- **Developer:** MoonWalker440
-- **Version:** 3.0.0
+## 📋 Details
+
+- **Developer:** [MoonWalker440](https://github.com/MoonWalker440/)
+- **GitHub:** [MoonWalker440/TeleCord](https://github.com/MoonWalker440/TeleCord)
+- **App updates:** [Telegram channel](https://t.me/+uTaQ1xL9PPxkMjA9)
+- **Version:** 3.1.0
 - **Platform:** Android 5.0+ (minSdk 21)
 - **Built with:** Kotlin, Jetpack Compose (Material 3), OkHttp, Coil, Media3
 
-> Third-party Discord clients are not endorsed by Discord. Use at your own risk.
+> ⚠️ Third-party Discord clients are not endorsed by Discord. Use at your own risk.
 
-## Vision
+## ✨ Features
 
-Take the speed and calm of a Telegram client (folders, topics, swipe gestures, true-black AMOLED theme)
-and put it on top of Discord's servers, channels, threads and forums, without a web view.
+### 💬 Chats and layout
+- 🗂️ Servers shown like Telegram groups with topics: categories, emoji channel names, threads and forum posts
+- 📁 Your own chat folders (tabs); only you decide what goes in which folder
+- 📌 Pin chats and drag them to change their order
+- 🗄️ Archive (pull the list down), optional PIN lock
+- 🔃 Sort by recent, unread, name, date created and more
+- ⬆️ Tap a tab to jump to the top; jump-to-latest button in every chat
+- 🖤 True AMOLED black theme, accent colours, Monet, chat themes and wallpapers (kept in full quality)
+- 🗑️ Delete useless DMs: select chats and tap the bin
 
-## Credits
+### ✍️ Messaging
+- 😀 Emoji, 🖼️ GIF and 🎭 sticker picker (server emoji and stickers included)
+- 📎 Attach sheet with Gallery, File and Music
+- 🎤 Voice messages (tap the mic, tap send)
+- ⏰ Schedule a message: hold the send button (cancel any time)
+- 🔒 Lock bar where you cannot send (announcements and similar)
+- 💬 Replies, edits, reactions, mentions, forwarding and multi-select
+- 📊 Upload bubbles with a live progress percentage
+- 🔗 `#channel` links open the channel; Discord invite links can be joined from the chat
+
+### 👤 People and profile
+- 🧑 Telegram-style profile pages with shared media, files, links and mutual servers
+- 🖼️ View and change your own profile photo and cover photo
+- 🔐 Turn two-factor authentication (authenticator app) on or off
+- 🤝 Friends, blocked accounts, requests and Discord's own settings pages
+
+### 🌐 Browser and extras
+- 🧭 In-app browser with history, cookie/cache cleaning, "don't open in-app" sites and a search engine choice
+- 🧩 Plugin manager: install from a link or a file, switch on/off, share to friends or servers, plus built-in Revenge-style switches (message logger, silent typing, swipe to reply, translate)
+- 🔔 Background notifications service
+- ✅ Captcha handling when joining servers (hCaptcha / reCAPTCHA)
+- 🔤 Custom font and many appearance options
+
+## 🗺️ Project structure
+
+```
+TeleCord/
+├── .github/workflows/        GitHub Actions build
+├── app/
+│   ├── build.gradle          app id dev.telecord.app, signing, versioning
+│   ├── telecord.keystore     permanent signing key
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── res/              icons, logo, themes, strings
+│       └── java/dev/telecord/app/
+│           ├── MainActivity.kt      entry point and screen routing
+│           ├── Notifier.kt          notification service
+│           ├── Scheduler.kt         scheduled messages
+│           ├── data/                Store, Prefs, models, uploader, accounts
+│           ├── net/                 Rest (Api), Gateway, Captcha
+│           └── ui/                  Home, Chat, Forum, Profile, Settings,
+│                                    Browser, Picker, Gallery, About and more
+├── build.gradle, settings.gradle, gradle/
+└── README.md
+```
+
+## 🙏 Credits
 
 Telecord is an independent project, but it learned from and borrowed ideas from the work below. Thank you to all of these authors.
 
 | Source | Author | What it contributed |
 | --- | --- | --- |
-| [Lampcord](https://github.com/l6t9/Lampcord) | l6t9 | App architecture, the Discord Android client identity used for requests, and the approach to solving Discord's captcha (hCaptcha / reCAPTCHA in a WebView, then retrying with `X-Captcha-*` headers) |
-| [entinyGram](https://github.com/entinyGram/android), [FAgram](https://github.com/FAgram), [Inugram](https://github.com/inugram) | Oleksii Kulinich (entinyGram) and the Inugram / FAgram authors | The Telegram-style look, appearance settings and many settings ideas |
-| Plus Messenger | Plus Messenger developers | Side drawer with banner, upload bubbles with progress, coloured settings tiles |
-| Revenge (revenge-bundle) | Revenge developers | Plugin and theme ideas (message logger, silent typing, gradient themes) |
-| Vendroid | Vendroid developers | The earlier WebView-based app this one was rewritten from |
-| Telegram | Telegram FZ-LLC | Visual reference for the chat, profile and topic screens |
+| [Lampcord](https://github.com/l6t9/Lampcord) | l6t9 | App architecture, the Discord client identity used for requests, and the approach to solving Discord's captcha |
+| [entinyGram](https://github.com/entinyGram/android), [FAgram](https://github.com/FAgram), [Inugram](https://github.com/inugram) | Oleksii Kulinich (entinyGram) and the Inugram / FAgram authors | The Telegram-style look and many settings ideas |
+| Plus Messenger | Plus Messenger developers | Side drawer with banner, upload bubbles, coloured settings tiles, attach sheet |
+| Revenge | Revenge developers | Plugin and theme ideas |
+| Vendroid | Vendroid developers | The earlier WebView-based app this one grew from |
+| Telegram | Telegram FZ-LLC | Visual reference for chat, profile, topic and browser screens |
 
-Licence note: Lampcord is published under GPL-3.0 and entinyGram under the MIT licence. Telecord reuses ideas
-and approaches from them, not copied source files. If you ever copy code directly from a GPL-3.0 project,
-the combined work has to follow that licence as well.
+Licence note: Lampcord is GPL-3.0 and entinyGram is MIT. Telecord reuses ideas and approaches, not copied source files. If you copy code directly from a GPL-3.0 project, the combined work has to follow that licence too.
 
-## Building
+## 🛠️ Building
 
-Telecord is built with GitHub Actions (see `.github/workflows`). The app id is `dev.telecord.app`,
-it is signed with the keystore in `app/`, and `versionCode = 100 + GITHUB_RUN_NUMBER`, so every new build installs over the old one.
+Telecord is built with GitHub Actions. The app id is `dev.telecord.app`, it is signed with the keystore in `app/`, and `versionCode = 100 + GITHUB_RUN_NUMBER`, so every new build installs over the old one.
 
-## Honest limitations
+## ⚠️ Honest limitations
 
-- Discord has no public API for voice or video calls in third-party clients, so "Call" opens the chat in the Discord app.
-- Discord has no real read receipts, so the blue double tick is inferred.
-- Scheduled messages are sent by your phone, not by Discord, so the phone has to be on and online.
+- 📞 Discord has no public API for voice or video calls in third-party clients, so "Call" opens the chat in the Discord app.
+- 👀 Discord has no real read receipts, so the blue double tick is inferred.
+- ⏰ Scheduled messages are sent by your phone, not by Discord, so the phone has to be on and online.
+- 🧩 Plugins written for Vencord, Revenge or Aliucord cannot run inside a native app. Telecord stores, switches and shares them only.
