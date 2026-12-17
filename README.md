@@ -6,6 +6,38 @@
 
 > ⚠️ Third-party Discord clients are not endorsed by Discord. Use at your own risk.
 
+## 📸 Screenshots 
+
+<details>
+ <summary>Expand</summary>
+
+<br>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130219.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130230.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130236.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130304.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130309.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130317.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130322.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130349.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130357.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130401.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130408.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130418.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130425.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130438.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130445.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130459.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130504.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130546.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130729.jpg" width="30%" />
+  <img src="https://raw.githubusercontent.com/MoonWalker440/TeleCord/main/src/screenshots/Screenshot_20261217_130740.jpg" width="30%" />
+</p>
+
+</details>
+
 ## ✨ Features
 
 ### 💬 Chats and layout
