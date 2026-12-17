@@ -4,15 +4,6 @@
 
 <p align="center">A native Kotlin Discord client with a Telegram-style layout. Servers behave like Telegram groups with topics, DMs like chats, and your own folders sit on top as tabs. 💬</p>
 
-## 📋 Details
-
-- **Developer:** [MoonWalker440](https://github.com/MoonWalker440/)
-- **GitHub:** [MoonWalker440/TeleCord](https://github.com/MoonWalker440/TeleCord)
-- **App updates:** [Telegram channel](https://t.me/+uTaQ1xL9PPxkMjA9)
-- **Version:** 3.1.0
-- **Platform:** Android 5.0+ (minSdk 21)
-- **Built with:** Kotlin, Jetpack Compose (Material 3), OkHttp, Coil, Media3
-
 > ⚠️ Third-party Discord clients are not endorsed by Discord. Use at your own risk.
 
 ## ✨ Features
