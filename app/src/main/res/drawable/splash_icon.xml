@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ splash icon: the system crops it to a circle 2/3 of its size, so the
+     rounded-square logo is shrunk to 50% to keep its corners inside that circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_telecord_logo"
+    android:inset="25%" />
