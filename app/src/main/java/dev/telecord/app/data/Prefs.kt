@@ -73,6 +73,22 @@ object Prefs {
     var drawerFolders: Boolean get() = bool("drawerFolders", true); set(v) = put("drawerFolders", v)
     var drawerBrowser: Boolean get() = bool("drawerBrowser", true); set(v) = put("drawerBrowser", v)
     var drawerNight: Boolean get() = bool("drawerNight", true); set(v) = put("drawerNight", v)
+    var haptics: Boolean get() = bool("haptics", true); set(v) = put("haptics", v)
+    // quiet hours: minutes since midnight
+    var quietOn: Boolean get() = bool("quietOn", false); set(v) = put("quietOn", v)
+    var quietFrom: Int get() = int("quietFrom", 22 * 60); set(v) = put("quietFrom", v)
+    var quietTo: Int get() = int("quietTo", 7 * 60); set(v) = put("quietTo", v)
+    fun quietNow(): Boolean {
+        if (!quietOn) return false
+        val c = java.util.Calendar.getInstance()
+        val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        val a = quietFrom; val b = quietTo
+        return if (a == b) false else if (a < b) now in a until b else (now >= a || now < b)
+    }
+    /** per chat notification sound: "" = default, "silent", or a ringtone uri */
+    fun chatSound(cid: String): String = str("snd_$cid")
+    fun setChatSound(cid: String, v: String) { if (v.isEmpty()) remove("snd_$cid") else put("snd_$cid", v) }
+    var playbackSpeed: Float get() = float("voiceSpeed", 1f); set(v) = put("voiceSpeed", v)
     var animSpeed: Float get() = float("animSpeed", 1f); set(v) = put("animSpeed", v)
 
     // chat
@@ -148,7 +164,7 @@ object Prefs {
                     val o = arr.getJSONObject(n)
                     val ids = ArrayList<String>()
                     o.optJSONArray("ids")?.let { for (m in 0 until it.length()) ids.add(it.getString(m)) }
-                    out.add(FolderTab(o.getString("id"), o.getString("name"), o.getString("type"), ids))
+                    out.add(FolderTab(o.getString("id"), o.getString("name"), o.getString("type"), ids, o.optString("filter", "")))
                 }
                 // the old automatic "Friends" tab put every DM in one folder; folders are manual now, so drop it
                 out.removeAll { it.id == "dms" && it.name == "Friends" }
@@ -167,14 +183,14 @@ object Prefs {
     fun saveTabs(tabs: List<FolderTab>) {
         val arr = JSONArray()
         tabs.forEach {
-            arr.put(JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("ids", JSONArray(it.ids)))
+            arr.put(JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("ids", JSONArray(it.ids)).put("filter", it.filter))
         }
         put("tabs", arr.toString())
     }
 
     // export / import (settings backup as JSON, like Entinygram)
     /** never exported or imported: login tokens (also inside saved accounts and scheduled messages) and the archive PIN */
-    private val PRIVATE_KEYS = setOf("token", "archivePin", "accounts", "sched")
+    private val PRIVATE_KEYS = setOf("token", "archivePin", "accounts", "sched", "drafts")
 
     fun exportJson(): String {
         val o = JSONObject()
