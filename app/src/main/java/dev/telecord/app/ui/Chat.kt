@@ -48,7 +48,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** [target]: message to flash after a jump; [want]/[wantCid]: a jump asked for by a message link, done once that chat is open */
+object Jump {
+    var target by mutableStateOf<String?>(null)
+    var want by mutableStateOf<String?>(null)
+    var wantCid: String? = null
+}
+
+private val MSG_LINK = Regex("""https?://(?:ptb\.|canary\.)?discord(?:app)?\.com/channels/(@me|\d+)/(\d+)(?:/(\d+))?""")
+
 fun openUrl(url: String) {
+    MSG_LINK.find(url)?.let { ml ->
+        val cidL = ml.groupValues[2]
+        val midL = ml.groupValues[3]
+        val ch = Store.channel(cidL)
+        if (ch == null) { toast("You can't open that message"); return }
+        if (midL.isNotEmpty()) { Jump.want = midL; Jump.wantCid = cidL }
+        val cur = Nav.top
+        if (cur is Route.Chat && cur.cid == cidL) return
+        val g = ch.guildId
+        Nav.push(if (ch.isForum) Route.Forum(ch.id, ch.name ?: "forum", g) else Route.Chat(ch.id, if (ch.isDm) Store.dmTitle(ch) else (ch.name ?: "chat"), g))
+        return
+    }
     if (url.startsWith("tcuser:")) { Nav.push(Route.User(url.removePrefix("tcuser:"), Nav.chatGuild)); return }
     if (url.startsWith("tcchan:")) {
         val id = url.removePrefix("tcchan:")
@@ -86,7 +107,7 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
     var replyTo by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
     var input by remember { mutableStateOf(Nav.drafts[cid] ?: "") }
-    LaunchedEffect(input) { Nav.drafts[cid] = input }
+    LaunchedEffect(input) { if (editing == null) Nav.drafts[cid] = input }
     val pending = remember { mutableStateListOf<Upload>() }
     var menuMsg by remember { mutableStateOf<Message?>(null) }
     var moreEmoji by remember { mutableStateOf<Message?>(null) }
@@ -109,6 +130,51 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
     var lastTyping by remember { mutableLongStateOf(0L) }
     val state = Nav.chatStates.getOrPut(cid) { androidx.compose.foundation.lazy.LazyListState() }
     val theme = ChatThemes.get(Prefs.chatTheme)
+
+    // pinned messages bar
+    var pins by remember(cid) { mutableStateOf<List<Message>>(emptyList()) }
+    var pinIdx by remember(cid) { mutableIntStateOf(0) }
+    var pinRev by remember(cid) { mutableIntStateOf(0) }
+    var showPins by remember { mutableStateOf(false) }
+    val pinNotes = list.count { it.type == 6 }
+    LaunchedEffect(cid, pinNotes, pinRev) {
+        val r = try { Api.pins(cid) } catch (e: Exception) { null }
+        if (r != null) { pins = r.map { parseMessage(it) }; pinIdx = 0 }
+    }
+    fun jumpTo(id: String) {
+        scope.launch {
+            var idx = list.indexOfFirst { it.id == id }
+            if (idx < 0) {
+                val ok = Store.loadAround(cid, id)
+                idx = list.indexOfFirst { it.id == id }
+                if (!ok || idx < 0) { toast("Couldn't find that message"); return@launch }
+            }
+            // show it a little above the bottom edge, then make its row glow
+            val ups = Uploader.jobs.count { it.cid == cid }
+            state.animateScrollToItem((idx + 2).coerceAtMost(list.size - 1) + ups)
+            Jump.target = id
+        }
+    }
+    LaunchedEffect(Jump.target) { if (Jump.target != null) { kotlinx.coroutines.delay(2400); Jump.target = null } }
+    LaunchedEffect(Jump.want, list.size) {
+        val w = Jump.want
+        if (w != null && Jump.wantCid == cid && list.isNotEmpty()) { Jump.want = null; jumpTo(w) }
+    }
+    // slash commands
+    var slashCmds by remember(cid) { mutableStateOf<List<SlashCmd>>(emptyList()) }
+    var runCmd by remember { mutableStateOf<SlashCmd?>(null) }
+    val slashQ: String? = if (input.startsWith("/") && !input.contains(' ') && !input.contains('\n') && editing == null) input.substring(1) else null
+    LaunchedEffect(slashQ != null) { if (slashQ != null && slashCmds.isEmpty()) slashCmds = Slash.load(gid, cid) }
+    val slashHits = if (slashQ != null) slashCmds.filter { it.name.startsWith(slashQ, true) }.ifEmpty { slashCmds.filter { it.name.contains(slashQ, true) } }.take(8) else emptyList()
+    // per chat notification sound
+    val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == android.app.Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val u = res.data?.getParcelableExtra<Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            Prefs.setChatSound(cid, u?.toString() ?: "silent")
+            toast(if (u == null) "This chat is now silent" else "Notification sound set")
+        }
+    }
 
     val wpKey = if (isServer) "g:$gid" else "d:$cid"
     val wpDef = if (isServer) "g:*" else "d:*"
@@ -141,7 +207,7 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
     fun startRec() { if (recorder.start()) { recording = true; recMs = 0 } else toast("Could not start recording") }
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startRec() else toast("Microphone permission denied") }
     LaunchedEffect(recording) { while (recording) { recorder.sample(); recMs = recorder.elapsedMs; kotlinx.coroutines.delay(100) } }
-    DisposableEffect(Unit) { onDispose { if (recorder.active) recorder.cancel() } }
+    DisposableEffect(Unit) { onDispose { if (recorder.active) recorder.cancel(); VoiceEngine.stop() } }
 
     LaunchedEffect(input) {
         if (input.isNotBlank() && !Prefs.plSilentTyping && System.currentTimeMillis() - lastTyping > 8000) { lastTyping = System.currentTimeMillis(); Api.typing(cid) }
@@ -179,6 +245,7 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
         if (text.isEmpty() && pending.isEmpty()) return
         val files = pending.toList(); val rt = replyTo; val ed = editing
         input = ""; pending.clear(); replyTo = null; editing = null
+        haptic()
         if (ed == null && files.isNotEmpty()) { Uploader.start(cid, text, rt?.id, files); scope.launch { state.animateScrollToItem(0) }; return }
         scope.launch {
             if (ed != null) { if (!Api.edit(cid, ed.id, text).ok) toast("Edit failed") }
@@ -204,6 +271,7 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
         if (picked.isNotEmpty()) TopBar("${picked.size} selected", onBack = { picked.clear() }, actions = {
             val chosen = list.filter { it.id in picked }.sortedBy { it.timestamp }
             if (!Prefs.copyOnlyServers || isServer) IconButton(onClick = { copyText(chosen.joinToString("\n") { it.content }.trim()); toast("Copied"); picked.clear() }) { Icon(Icons.Filled.ContentCopy, null, tint = tc.text) }
+            IconButton(onClick = { chosen.forEach { SavedStore.addMessage(it, title) }; toast("Saved"); haptic(); picked.clear() }) { Icon(Icons.Filled.Bookmark, "Save to Saved Messages", tint = tc.text) }
             if (chosen.size == 1) IconButton(onClick = { forwardQuote = true; forwardMsg = chosen[0]; picked.clear() }) { Icon(Icons.Filled.Share, null, tint = tc.text) }
             val files = chosen.flatMap { x -> x.attachments.filter { it.isImage || it.isVideo }.map { it.url } }
             if (files.isNotEmpty()) IconButton(onClick = { Downloads.save(files); picked.clear() }) { Icon(Icons.Filled.Download, null, tint = tc.text) }
@@ -227,10 +295,34 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
                             val m = Store.isChannelMuted(ch)
                             if (isServer) DropdownMenuItem(text = { Text(if (m) "Unmute" else "Mute") }, onClick = { topMenu = false; Store.setChannelMuted(ch, !m) })
                             DropdownMenuItem(text = { Text("Mark as read") }, onClick = { topMenu = false; Store.markRead(ch) })
+                            DropdownMenuItem(text = { Text("Notification sound") }, onClick = {
+                                topMenu = false
+                                val cur = Prefs.chatSound(cid)
+                                val i = Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_NOTIFICATION)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                if (cur.isNotEmpty() && cur != "silent") i.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(cur))
+                                try { pickSound.launch(i) } catch (e: Exception) { toast("No sound picker on this phone") }
+                            })
+                            if (Prefs.chatSound(cid).isNotEmpty()) DropdownMenuItem(text = { Text("Reset notification sound") }, onClick = { topMenu = false; Prefs.setChatSound(cid, ""); toast("Back to the default sound") })
                         }
                     }
                 }
             })
+        if (pins.isNotEmpty() && picked.isEmpty()) {
+            val pin = pins[pinIdx.coerceIn(0, pins.lastIndex)]
+            Row(Modifier.fillMaxWidth().background(tc.surface).clickable { jumpTo(pin.id); haptic(); pinIdx = (pinIdx + 1) % pins.size }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(2.dp).height(34.dp).background(tc.accent))
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(if (pins.size > 1) "Pinned message #${pinIdx.coerceIn(0, pins.lastIndex) + 1}" else "Pinned message", color = tc.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(pin.author.name + ": " + pin.preview(), color = tc.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { showPins = true }) { Icon(Icons.Filled.PushPin, "All pinned messages", tint = tc.sub) }
+            }
+            Divider0()
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (wp != null) AsyncImage(model = wp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(Prefs.wallBlur.dp))
             else if (theme != null) Box(Modifier.fillMaxSize().doodle(theme.symbols))
@@ -253,9 +345,10 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
                             InfoChip(txt)
                         } else {
                             var dx by remember(m.id) { mutableFloatStateOf(0f) }
-                            Box(Modifier.fillMaxWidth().background(if (m.id in picked) tc.accent.copy(alpha = 0.22f) else Color.Transparent).then(if (Prefs.plSwipeReply && picked.isEmpty()) Modifier.pointerInput(m.id) {
+                            val glow by androidx.compose.animation.core.animateFloatAsState(if (Jump.target == m.id) 1f else 0f, androidx.compose.animation.core.tween(450), label = "glow")
+                            Box(Modifier.fillMaxWidth().background(if (m.id in picked) tc.accent.copy(alpha = 0.22f) else tc.accent.copy(alpha = 0.40f * glow)).then(if (Prefs.plSwipeReply && picked.isEmpty()) Modifier.pointerInput(m.id) {
                                 detectHorizontalDragGestures(
-                                    onDragEnd = { if (dx < -110f) { replyTo = m; editing = null }; dx = 0f },
+                                    onDragEnd = { if (dx < -110f) { replyTo = m; editing = null; haptic() }; dx = 0f },
                                     onDragCancel = { dx = 0f }
                                 ) { _, d -> dx = (dx + d).coerceIn(-150f, 0f) }
                             } else Modifier)) {
@@ -265,8 +358,8 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
                                     MessageRow(m, own = m.author.id == me?.id, first = first, last = last, isServer = isServer, group = ch?.type == 3, gid = gid, maxW = maxW,
                                         theme = theme, reveal = m.id in revealed,
                                         onReveal = { revealed = if (m.id in revealed) revealed - m.id else revealed + m.id },
-                                        onMenu = { menuMsg = m },
-                                        onReplyClick = { id -> val idx = list.indexOfFirst { it.id == id }; if (idx >= 0) scope.launch { state.animateScrollToItem(idx + uploads.size) } },
+                                        onMenu = { haptic(true); menuMsg = m },
+                                        onReplyClick = { id -> jumpTo(id) },
                                         onReact = { key, add -> scope.launch { Api.react(cid, m.id, key, add) } })
                                 }
                                 // while selecting, a tap anywhere on the row (not just the bubble) toggles it
@@ -287,6 +380,7 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
         // composer
         val floating = Prefs.composerStyle == "floating"
         Column(Modifier.then(if (floating) Modifier.padding(horizontal = 8.dp, vertical = 6.dp).clip(RoundedCornerShape(26.dp)) else Modifier).background(tc.surface).navigationBarsPadding()) {
+            if (slashQ != null && slashHits.isNotEmpty()) CommandSuggestions(slashHits) { c -> input = ""; runCmd = c }
             if (mentionQ != null && mentionHits.isNotEmpty()) Column(Modifier.fillMaxWidth().heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
                 mentionHits.forEach { u ->
                     Row(Modifier.fillMaxWidth().clickable {
@@ -356,6 +450,19 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
         }
     }
 
+    runCmd?.let { c -> CommandDialog(c, gid, cid) { runCmd = null } }
+    if (showPins) AlertDialog(onDismissRequest = { showPins = false }, containerColor = tc.surface, title = { Text("Pinned messages") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                pins.forEach { p ->
+                    Column(Modifier.fillMaxWidth().clickable { showPins = false; jumpTo(p.id) }.padding(vertical = 8.dp)) {
+                        Text(p.author.name + " · " + fmtDay(p.timestamp), color = tc.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(p.preview(), color = tc.text, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    Divider0()
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showPins = false }) { Text("Close") } })
     if (showAttach) AttachSheet(onUris = { addUris(it) }, onFile = { pickFiles.launch("*/*") }, onMusic = { pickMusic.launch("audio/*") }, onDismiss = { showAttach = false })
 
     menuMsg?.let { m ->
@@ -373,8 +480,9 @@ fun ChatScreen(cid: String, title: String, gid: String?) {
                 if (media.isNotEmpty()) add((if (media.size > 1) "Save all ${media.size} files" else "Save to downloads") to { Downloads.save(media) })
                 add("Forward" to { forwardQuote = true; forwardMsg = m })
                 add("Forward without quote" to { forwardQuote = false; forwardMsg = m })
-                add("Pin" to { scope.launch { val r = Api.pin(cid, m.id); toast(if (r.ok) "Pinned" else r.err()) } })
-                add("Unpin" to { scope.launch { val r = Api.unpin(cid, m.id); toast(if (r.ok) "Unpinned" else r.err()) } })
+                add("Save to Saved Messages" to { SavedStore.addMessage(m, title); toast("Saved"); haptic() })
+                if (pins.none { it.id == m.id }) add("Pin" to { scope.launch { val r = Api.pin(cid, m.id); toast(if (r.ok) "Pinned" else r.err()); pinRev++ } })
+                else add("Unpin" to { scope.launch { val r = Api.unpin(cid, m.id); toast(if (r.ok) "Unpinned" else r.err()); pinRev++ } })
                 if (own && !m.deleted) add("Edit" to { editing = m; replyTo = null; input = m.content })
                 if (own || (g != null && g.ownerId == me?.id)) add("Delete" to { scope.launch { if (!Api.delete(cid, m.id).ok) toast("Cannot delete") } })
                 add((if (Marks.has(m.id)) "Unmark message" else "Mark message") to { Marks.toggle(m, title, gid); toast(if (Marks.has(m.id)) "Marked" else "Unmarked") })
@@ -446,6 +554,7 @@ private fun MessageMenu(m: Message, canCopy: Boolean, own: Boolean, onEmoji: (St
                     l.startsWith("Copy") -> Icons.Filled.ContentCopy
                     l.startsWith("Edit") -> Icons.Filled.Edit
                     l.startsWith("Delete") -> Icons.Filled.Delete
+                    l.startsWith("Save to Saved") -> Icons.Filled.Bookmark
                     l.startsWith("Save") -> Icons.Filled.Download
                     l.contains("in") && l.startsWith("Pin") || l.startsWith("Unpin") -> Icons.Filled.PushPin
                     l.startsWith("Pin") -> Icons.Filled.PushPin
@@ -499,12 +608,13 @@ private fun MessageRow(
         val hasText = m.content.isNotBlank()
         var bm = Modifier.widthIn(max = maxW).clip(shape)
         bm = if (own && theme != null && !m.deleted) bm.background(theme.brush) else bm.background(bg)
-        if (!hasText) bm = bm.pointerInput(m.id) { detectTapGestures(onLongPress = { onMenu() }, onDoubleTap = onDouble?.let { f -> { _: androidx.compose.ui.geometry.Offset -> f() } }) }
+        bm = if (!hasText) bm.pointerInput(m.id) { detectTapGestures(onLongPress = { onMenu() }, onDoubleTap = onDouble?.let { f -> { _: androidx.compose.ui.geometry.Offset -> f() } }) }
+        else bm.pointerInput(m.id) { detectTapGestures(onLongPress = { onMenu() }) }
         Column(bm.padding(horizontal = 10.dp, vertical = 6.dp)) {
             if (showNames && first) Text(m.author.name + if (m.author.bot) "  BOT" else "", color = if (Prefs.nameColors) nameColor(m.author.name) else tc.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { Nav.push(Route.User(m.author.id, gid)) })
             val ref = m.ref
             if (ref != null || m.refId != null) {
-                Row(Modifier.padding(vertical = 3.dp).clickable { m.refId?.let(onReplyClick) }.height(IntrinsicSize.Min)) {
+                Row(Modifier.padding(vertical = 3.dp).combinedClickable(onClick = { m.refId?.let(onReplyClick) }, onLongClick = onMenu).height(IntrinsicSize.Min)) {
                     Box(Modifier.width(2.dp).fillMaxHeight().background(tc.accent))
                     Column(Modifier.padding(start = 6.dp)) {
                         Text(ref?.author?.name ?: "Message", color = tc.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -513,12 +623,13 @@ private fun MessageRow(
                 }
             }
             if (hasText) MarkdownText(m.content, fg, gid, reveal, { openUrl(it) }, onReveal, onMenu, onDouble, Prefs.msgFont.toFloat())
-            Attachments(m)
+            Attachments(m, onMenu)
             if (Prefs.showStickers) m.stickers.forEach { s ->
                 val u = s.url()
                 if (u != null) AsyncImage(u, s.name, Modifier.size(Prefs.stickerSize.dp)) else Text("[sticker: ${s.name}]", color = tc.sub)
             }
-            if (Prefs.showEmbeds) m.embeds.forEach { EmbedCard(it) }
+            if (Prefs.showEmbeds) m.embeds.forEach { EmbedCard(it, onMenu) }
+            MessageComponents(m, gid)
             if (Prefs.showReactions && m.reactions.isNotEmpty()) FlowRow(Modifier.padding(top = 4.dp)) {
                 m.reactions.forEach { rx ->
                     Row(Modifier.padding(end = 4.dp, bottom = 4.dp).clip(RoundedCornerShape(12.dp))
@@ -544,7 +655,8 @@ private fun MessageRow(
 }
 
 @Composable
-private fun Attachments(m: Message) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun Attachments(m: Message, onMenu: () -> Unit) {
     val tc = LocalTC.current
     val media = m.attachments.filter { it.isImage || it.isVideo }
     val chatUrls = LocalChatMedia.current
@@ -553,13 +665,14 @@ private fun Attachments(m: Message) {
         if (a.isImage || a.isVideo) {
             val ratio = if (a.width > 0 && a.height > 0) (a.width.toFloat() / a.height).coerceIn(0.5f, 2.2f) else 1.4f
             Box(Modifier.padding(vertical = 3.dp).fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(10.dp)).background(Color(0x22888888))
-                .clickable { Nav.push(Route.Viewer(urls, urls.indexOf(a.url).coerceAtLeast(0))) }, contentAlignment = Alignment.Center) {
+                .combinedClickable(onClick = { Nav.push(Route.Viewer(urls, urls.indexOf(a.url).coerceAtLeast(0))) }, onLongClick = onMenu), contentAlignment = Alignment.Center) {
                 AsyncImage(a.thumb(800), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 if (a.isVideo) Box(Modifier.size(46.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
                 }
             }
-        } else Row(Modifier.padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x22888888)).clickable { openUrl(a.url) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        } else if (a.isAudio || a.waveform != null) VoicePlayer(a, tc.text, onMenu)
+        else Row(Modifier.padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x22888888)).combinedClickable(onClick = { openUrl(a.url) }, onLongClick = onMenu).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (a.isAudio) Icons.Filled.MusicNote else Icons.Filled.InsertDriveFile, null, tint = tc.accent)
             Spacer(Modifier.width(10.dp))
             Column { Text(a.filename, color = tc.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(fmtSize(a.size), color = tc.sub, fontSize = 12.sp) }
@@ -567,25 +680,43 @@ private fun Attachments(m: Message) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EmbedCard(e: Embed) {
+private fun EmbedCard(e: Embed, onMenu: () -> Unit) {
     val tc = LocalTC.current
     val col = e.color?.let { Color(0xFF000000.toInt() or it) } ?: tc.accent
-    val imageOnly = e.title == null && e.description == null
+    val imageOnly = e.title == null && e.description == null && e.fields.isEmpty()
     val img = e.image ?: e.thumb
     if (imageOnly && img != null) {
         AsyncImage(img, null, contentScale = ContentScale.FillWidth, modifier = Modifier.padding(vertical = 3.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .clickable { val v = e.video; if (v != null && isVideoUrl(v)) Nav.push(Route.Viewer(listOf(v), 0)) else Nav.push(Route.Viewer(listOf(img), 0)) })
+            .combinedClickable(onClick = { val v = e.video; if (v != null && isVideoUrl(v)) Nav.push(Route.Viewer(listOf(v), 0)) else Nav.push(Route.Viewer(listOf(img), 0)) }, onLongClick = onMenu))
         return
     }
-    Row(Modifier.padding(vertical = 3.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp)).background(Color(0x22888888))) {
+    Row(Modifier.padding(vertical = 3.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp)).background(Color(0x22888888)).combinedClickable(onClick = {}, onLongClick = onMenu)) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(col))
         Column(Modifier.padding(8.dp)) {
             e.provider?.let { Text(it, color = tc.sub, fontSize = 11.sp) }
             e.author?.let { Text(it, color = tc.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-            e.title?.let { Text(it, color = if (e.url != null) tc.accent else tc.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.then(if (e.url != null) Modifier.clickable { openUrl(e.url) } else Modifier)) }
+            e.title?.let { Text(it, color = if (e.url != null) tc.accent else tc.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.then(if (e.url != null) Modifier.combinedClickable(onClick = { openUrl(e.url) }, onLongClick = onMenu) else Modifier)) }
             e.description?.let { Text(it, color = tc.text, fontSize = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis) }
-            if (img != null) AsyncImage(img, null, contentScale = ContentScale.FillWidth, modifier = Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { Nav.push(Route.Viewer(listOf(img), 0)) })
+            if (e.fields.isNotEmpty()) Column(Modifier.padding(top = 4.dp)) {
+                e.fields.forEach { (n, v) ->
+                    Text(n, color = tc.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                    Text(v, color = tc.text.copy(alpha = 0.9f), fontSize = 13.sp)
+                }
+            }
+            if (img != null) Box(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).combinedClickable(onClick = {
+                val v = e.video
+                if (v != null && isVideoUrl(v)) Nav.push(Route.Viewer(listOf(v), 0))
+                else if (v != null) openUrl(e.url ?: v)
+                else Nav.push(Route.Viewer(listOf(img), 0))
+            }, onLongClick = onMenu), contentAlignment = Alignment.Center) {
+                AsyncImage(img, null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
+                if (e.video != null) Box(Modifier.size(46.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(30.dp))
+                }
+            }
+            e.footer?.let { Text(it, color = tc.sub, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp)) }
         }
     }
 }
