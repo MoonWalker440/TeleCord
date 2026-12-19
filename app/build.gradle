@@ -15,7 +15,7 @@ android {
         // CI bumps versionCode on every run so a new build always installs over the old one
         def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer
         versionCode = 100 + runNumber
-        versionName = "3.1.0-telecord.${runNumber}"
+        versionName = "3.3.0-telecord.${runNumber}"
     }
 
     // One permanent signing key for every build (never replace telecord.keystore).
