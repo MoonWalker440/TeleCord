@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
         Coil.setImageLoader(ImageLoader.Builder(applicationContext).components {
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
         }.crossfade(true).build())
+        Haptics.view = window.decorView
         enableEdgeToEdge()
         Notifier.ensureChannels(this)
         Scheduler.init(); Scheduler.arm(); Scheduler.startLoop()
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity() {
                                     is Route.Home -> HomeScreen()
                                     is Route.Profile -> ProfileScreen()
                                     is Route.Marked -> MarkedScreen()
+                                    is Route.Saved -> SavedScreen()
                                     is Route.User -> UserScreen(r.uid, r.gid)
                                     is Route.AddAccount -> LoginScreen(true) { t -> Session.switchTo(t) }
                                     is Route.Contacts -> ContactsScreen(r.group)
