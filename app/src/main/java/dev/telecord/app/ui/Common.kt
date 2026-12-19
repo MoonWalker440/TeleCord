@@ -35,6 +35,14 @@ object AppCtx { lateinit var app: Context }
 
 fun toast(s: String) = Toast.makeText(AppCtx.app, s, Toast.LENGTH_SHORT).show()
 
+/** the window's root view, used for haptic feedback (set by MainActivity) */
+object Haptics { var view: android.view.View? = null }
+/** short vibration tick for taps, selections and swaps; respects the Haptics setting */
+fun haptic(strong: Boolean = false) {
+    if (!Prefs.haptics) return
+    try { Haptics.view?.performHapticFeedback(if (strong) android.view.HapticFeedbackConstants.LONG_PRESS else android.view.HapticFeedbackConstants.CLOCK_TICK) } catch (e: Exception) { }
+}
+
 fun copyText(s: String) {
     val cm = AppCtx.app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("Telecord", s))
