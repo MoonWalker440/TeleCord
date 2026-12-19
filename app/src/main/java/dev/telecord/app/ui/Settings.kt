@@ -90,8 +90,9 @@ fun SettingsScreen(page: String, onLogout: () -> Unit) {
         if (page == "folders") { FoldersPage(); return@Column }
         if (page == "browser") { BrowserSettingsPage(); return@Column }
         if (page == "browser_history") { BrowserHistoryPage(); return@Column }
-        if (page.startsWith("d_")) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { DiscordPage(page); Spacer(Modifier.height(30.dp)) }; return@Column }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val sst = remember(page) { Nav.settingsScroll.getOrPut(page) { androidx.compose.foundation.ScrollState(0) } }
+        if (page.startsWith("d_")) { Column(Modifier.fillMaxSize().verticalScroll(sst)) { DiscordPage(page); Spacer(Modifier.height(30.dp)) }; return@Column }
+        Column(Modifier.fillMaxSize().verticalScroll(sst)) {
             when (page) {
                 "main" -> CompositionLocalProvider(LocalTiles provides true) {
                     val me = Store.me
@@ -136,7 +137,7 @@ fun SettingsScreen(page: String, onLogout: () -> Unit) {
                     SRow(Icons.Filled.Wallpaper, "Wallpapers", "Default chat backgrounds", { Nav.push(Route.Settings("wallpapers")) })
                     SRow(Icons.Filled.Language, "Web Browser", "In-app browser, history, search engine", { Nav.push(Route.Settings("browser")) })
                     SRow(Icons.Filled.Storage, "Data & storage", "Cache, backup", { Nav.push(Route.Settings("data")) })
-                    SRow(Icons.Filled.Info, "About", "Telecord 3.1.0", { Nav.push(Route.Settings("about")) })
+                    SRow(Icons.Filled.Info, "About", "Telecord 3.3.0", { Nav.push(Route.Settings("about")) })
                     var ask by remember { mutableStateOf(false) }
                     SRow(Icons.Filled.Logout, "Log out", null, { ask = true })
                     if (ask) ConfirmDialog("Log out", "Remove this account from Telecord?", "Log out", onLogout, { ask = false })
@@ -158,6 +159,18 @@ fun SettingsScreen(page: String, onLogout: () -> Unit) {
                     SSwitch(Icons.Filled.Chat, "Direct messages", "Friends and group chats (muted ones stay quiet)", Prefs.notifDm) { Prefs.notifDm = it }
                     SSwitch(Icons.Filled.AlternateEmail, "Mentions & replies", "When someone @mentions you or replies in a server", Prefs.notifMention) { Prefs.notifMention = it }
                     SSwitch(Icons.Filled.Campaign, "@everyone and @here", "Server-wide pings", Prefs.notifEveryone) { Prefs.notifEveryone = it }
+                    SectionTitle("Quiet hours")
+                    SSwitch(Icons.Filled.Bedtime, "Quiet hours", "Messages still arrive, but without sound or vibration", Prefs.quietOn) { Prefs.quietOn = it }
+                    if (Prefs.quietOn) {
+                        fun hm(min: Int) = "%02d:%02d".format(min / 60, min % 60)
+                        SRow(Icons.Filled.Schedule, "From", hm(Prefs.quietFrom), {
+                            android.app.TimePickerDialog(ctx, { _, h, m -> Prefs.quietFrom = h * 60 + m }, Prefs.quietFrom / 60, Prefs.quietFrom % 60, true).show()
+                        })
+                        SRow(Icons.Filled.Schedule, "Until", hm(Prefs.quietTo), {
+                            android.app.TimePickerDialog(ctx, { _, h, m -> Prefs.quietTo = h * 60 + m }, Prefs.quietTo / 60, Prefs.quietTo % 60, true).show()
+                        })
+                    }
+                    SRow(null, "Sound per chat", "Open a chat, tap the three dots and choose Notification sound. A chat can also be set to silent.")
                     SSwitch(Icons.Filled.PersonAdd, "Friend requests", null, Prefs.notifFriends) { Prefs.notifFriends = it }
                     SSwitch(Icons.Filled.Visibility, "Show message text", "Turn off to only show \"New message\"", Prefs.notifPreview) { Prefs.notifPreview = it }
                     SectionTitle("Background")
@@ -281,6 +294,7 @@ fun SettingsScreen(page: String, onLogout: () -> Unit) {
                 }
                 "ap_motion" -> {
                     SChoice("Animation speed", listOf("0.0" to "Instant", "0.5" to "Slow", "1.0" to "Normal", "1.5" to "Fast", "2.0" to "Faster"), Prefs.animSpeed.toString()) { Prefs.animSpeed = it.toFloat() }
+                    SSwitch(Icons.Filled.Vibration, "Haptic feedback", "Small vibrations when selecting, reordering, swiping and sending", Prefs.haptics) { Prefs.haptics = it; if (it) haptic(true) }
                 }
                 "chat" -> {
                     SSwitch(Icons.Filled.OpenInBrowser, "Open links in app", "Use the built-in browser", Prefs.openLinksInApp) { Prefs.openLinksInApp = it }
@@ -301,7 +315,30 @@ fun SettingsScreen(page: String, onLogout: () -> Unit) {
                     SRow(Icons.Filled.CleaningServices, "Clear image cache", null, {
                         scope.launch { withContext(Dispatchers.IO) { val l = Coil.imageLoader(AppCtx.app); l.memoryCache?.clear(); l.diskCache?.clear() }; toast("Cache cleared") }
                     })
-                    SRow(Icons.Filled.Upload, "Export settings", "Copies a JSON backup to the clipboard", { copyText(Prefs.exportJson()) })
+                    val bscope = rememberCoroutineScope()
+                    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                        if (uri != null) bscope.launch {
+                            val msg = withContext(Dispatchers.IO) {
+                                try { AppCtx.app.contentResolver.openOutputStream(uri)?.use { Backup.write(it) } ?: "Could not write the file" } catch (e: Exception) { "Backup failed" }
+                            }
+                            toast(msg)
+                        }
+                    }
+                    val loadBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                        if (uri != null) bscope.launch {
+                            val msg = withContext(Dispatchers.IO) {
+                                try { AppCtx.app.contentResolver.openInputStream(uri)?.use { Backup.read(it) } ?: "Could not open the file" } catch (e: Exception) { "Restore failed" }
+                            }
+                            toast(msg)
+                        }
+                    }
+                    SectionTitle("Full backup")
+                    SRow(Icons.Filled.Save, "Back up to a file", "All settings, folders, pins, Saved Messages, plugins, wallpapers and font. No logins.", {
+                        saveBackup.launch("telecord-backup-" + java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()) + ".json")
+                    })
+                    SRow(Icons.Filled.Restore, "Restore from a file", "Pick a Telecord backup file", { loadBackup.launch(arrayOf("*/*")) })
+                    SectionTitle("Quick copy")
+                    SRow(Icons.Filled.Upload, "Export settings", "Copies the settings as JSON to the clipboard (no images)", { copyText(Prefs.exportJson()) })
                     var imp by remember { mutableStateOf(false) }
                     var txt by remember { mutableStateOf("") }
                     SRow(Icons.Filled.Download, "Import settings", "Paste a JSON backup", { imp = true })
@@ -312,7 +349,7 @@ fun SettingsScreen(page: String, onLogout: () -> Unit) {
                 }
                 "about" -> {
                     SRow(Icons.Filled.Info, "Telecord", "Native Kotlin Discord client with a Telegram-style layout")
-                    SRow(null, "Version", "2.9.0")
+                    SRow(null, "Version", "3.3.0")
                     SRow(null, "Note", "Third-party Discord clients are not endorsed by Discord. Use at your own risk.")
                 }
             }
@@ -351,7 +388,7 @@ private fun FoldersPage() {
                 Icon(Icons.Filled.Folder, null, tint = tc.text); Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(t.name, color = tc.text, fontSize = 16.sp)
-                    Text(when (t.type) { "all" -> "All chats"; "unread" -> "Unread"; "servers" -> "Servers"; "dms" -> "Direct messages"; else -> "${t.ids.size} chats" }, color = tc.sub, fontSize = 12.sp)
+                    Text(when (t.type) { "all" -> "All chats"; "unread" -> "Unread"; "servers" -> "Servers"; "dms" -> "Direct messages"; else -> "${t.ids.size} chats" } + when (t.filter) { "unread" -> " · unread only"; "mentions" -> " · mentions only"; "bots" -> " · bots only"; else -> "" }, color = tc.sub, fontSize = 12.sp)
                 }
                 IconButton(enabled = i > 0, onClick = { val m = tabs.toMutableList(); m.add(i - 1, m.removeAt(i)); save(m) }) { Icon(Icons.Filled.ArrowUpward, null, tint = tc.sub) }
                 IconButton(enabled = i < tabs.size - 1, onClick = { val m = tabs.toMutableList(); m.add(i + 1, m.removeAt(i)); save(m) }) { Icon(Icons.Filled.ArrowDownward, null, tint = tc.sub) }
@@ -372,6 +409,7 @@ private fun FoldersPage() {
 private fun FolderDialog(existing: FolderTab?, onDismiss: () -> Unit, onSave: (FolderTab) -> Unit) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var type by remember { mutableStateOf(existing?.type ?: "custom") }
+    var filter by remember { mutableStateOf(existing?.filter ?: "") }
     val ids = remember { mutableStateListOf<String>().also { it.addAll(existing?.ids ?: emptyList()) } }
     val tc = LocalTC.current
     val options = remember {
@@ -386,6 +424,12 @@ private fun FolderDialog(existing: FolderTab?, onDismiss: () -> Unit, onSave: (F
                     FilterChip(selected = type == k, onClick = { type = k }, label = { Text(l, fontSize = 12.sp) })
                 }
             }
+            Text("Show only", color = tc.sub, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                listOf("" to "Everything", "unread" to "Unread", "mentions" to "Mentions", "bots" to "Bots").forEach { (k, l) ->
+                    FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(l, fontSize = 12.sp) })
+                }
+            }
             if (type == "custom") LazyColumn(Modifier.heightIn(max = 280.dp)) {
                 items(options) { (id, n, guild) ->
                     Row(Modifier.fillMaxWidth().clickable { if (id in ids) ids.remove(id) else ids.add(id) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -397,7 +441,7 @@ private fun FolderDialog(existing: FolderTab?, onDismiss: () -> Unit, onSave: (F
         }
     }, confirmButton = {
         TextButton(onClick = {
-            if (name.isNotBlank()) { onSave(FolderTab(existing?.id ?: "t" + System.currentTimeMillis(), name.trim(), type, if (type == "custom") ids.toList() else emptyList())); onDismiss() }
+            if (name.isNotBlank()) { onSave(FolderTab(existing?.id ?: "t" + System.currentTimeMillis(), name.trim(), type, if (type == "custom") ids.toList() else emptyList(), filter)); onDismiss() }
         }) { Text("Save") }
     }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
