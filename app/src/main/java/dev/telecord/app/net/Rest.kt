@@ -287,4 +287,28 @@ object Api {
     }
     suspend fun pin(cid: String, id: String) = Rest.call("PUT", "/channels/$cid/pins/$id")
     suspend fun unpin(cid: String, id: String) = Rest.call("DELETE", "/channels/$cid/pins/$id")
+
+    /** pinned messages, newest pin first; null when both the new and the old endpoint fail */
+    suspend fun pins(cid: String): List<JSONObject>? {
+        val r = Rest.call("GET", "/channels/$cid/messages/pins?limit=50")
+        r.obj()?.optJSONArray("items")?.let { a -> if (r.ok) return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optJSONObject("message") } }
+        val old = Rest.call("GET", "/channels/$cid/pins")
+        val a = old.arr() ?: return null
+        if (!old.ok) return null
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+    }
+
+    /** slash-command list of a server (or of a DM / group when guildId is null) */
+    suspend fun commandIndex(guildId: String?, cid: String) =
+        Rest.call("GET", if (guildId != null) "/guilds/$guildId/application-command-index" else "/channels/$cid/application-command-index")
+
+    /** button / select clicks */
+    suspend fun interact(payload: JSONObject) = Rest.call("POST", "/interactions", payload)
+
+    /** slash commands are sent as multipart with a payload_json part */
+    suspend fun interactSlash(payload: JSONObject): Resp {
+        val mb = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("payload_json", null, payload.toString().toRequestBody("application/json".toMediaType()))
+        return Rest.call("POST", "/interactions", body = mb.build())
+    }
 }
