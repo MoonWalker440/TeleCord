@@ -106,7 +106,9 @@ class Guild(
 
 class Attachment(
     val id: String, val filename: String, val url: String, val proxyUrl: String?,
-    val contentType: String?, val size: Long, val width: Int, val height: Int
+    val contentType: String?, val size: Long, val width: Int, val height: Int,
+    /** voice messages: base64 amplitude bytes and length */
+    val waveform: String? = null, val durationSecs: Double = 0.0
 ) {
     val isImage get() = contentType?.startsWith("image/") == true || filename.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp")
     val isVideo get() = contentType?.startsWith("video/") == true || filename.substringAfterLast('.', "").lowercase() in setOf("mp4", "webm", "mov", "mkv")
@@ -119,8 +121,17 @@ class Attachment(
 
 class Embed(
     val title: String?, val description: String?, val url: String?, val provider: String?, val author: String?,
-    val thumb: String?, val image: String?, val video: String?, val color: Int?, val type: String?
+    val thumb: String?, val image: String?, val video: String?, val color: Int?, val type: String?,
+    val fields: List<Pair<String, String>> = emptyList(), val footer: String? = null
 )
+
+class CompOption(val label: String, val value: String, val description: String?)
+/** one button (type 2) or string select (type 3) of a message's action rows */
+class Comp(
+    val type: Int, val style: Int, val label: String?, val customId: String?, val url: String?,
+    val disabled: Boolean, val emoji: String?, val options: List<CompOption>, val placeholder: String?
+)
+class CompRow(val items: List<Comp>)
 
 class Reaction(val emojiId: String?, val emojiName: String, val animated: Boolean, var count: Int, var me: Boolean) {
     val key get() = if (emojiId != null) "$emojiName:$emojiId" else emojiName
@@ -157,7 +168,10 @@ class Message(
     val mentionIds: Set<String>,
     val mentionEveryone: Boolean,
     var deleted: Boolean = false,
-    val pollQuestion: String? = null
+    val pollQuestion: String? = null,
+    val components: List<CompRow> = emptyList(),
+    val flags: Int = 0,
+    val appId: String? = null
 ) {
     val isSystem get() = type != 0 && type != 19 && type != 20 && type != 21
     /** one line text for chat-list previews: never blank */
@@ -185,12 +199,23 @@ fun parseMessage(j: JSONObject, depth: Int = 0): Message {
     val au = j.o("author")?.let { parseUser(it) } ?: User("0", "unknown", null, null)
     val atts = j.a("attachments")?.objs()?.map {
         Attachment(it.s("id") ?: "", it.s("filename") ?: "file", it.s("url") ?: "", it.s("proxy_url"), it.s("content_type"),
-            it.optLong("size", 0), it.i("width"), it.i("height"))
+            it.optLong("size", 0), it.i("width"), it.i("height"), it.s("waveform"), it.optDouble("duration_secs", 0.0).let { d -> if (d.isNaN()) 0.0 else d })
     } ?: emptyList()
     val embeds = j.a("embeds")?.objs()?.map {
         Embed(it.s("title"), it.s("description"), it.s("url"), it.o("provider")?.s("name"), it.o("author")?.s("name"),
             it.o("thumbnail")?.let { t -> t.s("proxy_url") ?: t.s("url") }, it.o("image")?.let { t -> t.s("proxy_url") ?: t.s("url") },
-            it.o("video")?.s("url"), if (it.has("color") && !it.isNull("color")) it.optInt("color") else null, it.s("type"))
+            it.o("video")?.s("url"), if (it.has("color") && !it.isNull("color")) it.optInt("color") else null, it.s("type"),
+            it.a("fields")?.objs()?.map { f -> (f.s("name") ?: "") to (f.s("value") ?: "") } ?: emptyList(), it.o("footer")?.s("text"))
+    } ?: emptyList()
+    val rows = j.a("components")?.objs()?.mapNotNull { row ->
+        val items = row.a("components")?.objs()?.mapNotNull { c ->
+            val t = c.i("type")
+            if (t != 2 && t != 3) null
+            else Comp(t, c.i("style", 2), c.s("label"), c.s("custom_id"), c.s("url"), c.b("disabled"),
+                c.o("emoji")?.let { e -> e.s("name") }, c.a("options")?.objs()?.map { op -> CompOption(op.s("label") ?: "", op.s("value") ?: "", op.s("description")) } ?: emptyList(),
+                c.s("placeholder"))
+        } ?: emptyList()
+        if (items.isEmpty()) null else CompRow(items)
     } ?: emptyList()
     val reacts = j.a("reactions")?.objs()?.map {
         val e = it.o("emoji")
@@ -205,7 +230,7 @@ fun parseMessage(j: JSONObject, depth: Int = 0): Message {
     return Message(
         j.s("id") ?: "0", j.s("channel_id") ?: "0", au, j.s("content") ?: "", parseIso(j.s("timestamp")),
         j.s("edited_timestamp") != null, j.i("type"), atts, embeds, reacts, stick, ref, refId, mentions,
-        j.b("mention_everyone"), false, poll
+        j.b("mention_everyone"), false, poll, rows, j.i("flags"), j.s("application_id") ?: j.o("application")?.s("id")
     )
 }
 
@@ -221,7 +246,8 @@ fun parseIso(s: String?): Long {
 // ---------- local settings types ----------
 class ReadState(var lastId: String?, var mentions: Int)
 
-class FolderTab(val id: String, var name: String, var type: String, var ids: List<String>)
+/** filter: "" | unread | mentions | bots (applied on top of the folder's chats) */
+class FolderTab(val id: String, var name: String, var type: String, var ids: List<String>, var filter: String = "")
 
 const val P_VIEW = 1L shl 10
 const val P_ADMIN = 1L shl 3
