@@ -11,6 +11,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -29,6 +31,7 @@ object Notifier {
     const val CH_MENTION = "mentions"
     const val CH_FRIEND = "friends"
     const val CH_SERVICE = "service"
+    const val CH_QUIET = "quiet"
 
     @Volatile var visible = false
     private val history = HashMap<String, ArrayList<NotificationCompat.MessagingStyle.Message>>()
@@ -39,7 +42,23 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(CH_MSG, "Direct messages", NotificationManager.IMPORTANCE_HIGH).apply { description = "Messages from friends and group chats" })
         nm.createNotificationChannel(NotificationChannel(CH_MENTION, "Mentions & replies", NotificationManager.IMPORTANCE_HIGH).apply { description = "When someone @mentions you or replies in a server" })
         nm.createNotificationChannel(NotificationChannel(CH_FRIEND, "Friend requests", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_QUIET, "Silent messages", NotificationManager.IMPORTANCE_LOW).apply { description = "Used during quiet hours and for chats set to silent" })
         nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "Background connection", NotificationManager.IMPORTANCE_MIN).apply { description = "Keeps Telecord connected so notifications arrive" })
+    }
+
+    /** a channel that plays the sound picked for one chat (Android keeps the sound on the channel, so one channel per sound) */
+    private fun soundChannel(ctx: Context, uri: String): String {
+        val id = "snd_" + Integer.toHexString(uri.hashCode())
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            if (nm.getNotificationChannel(id) == null) {
+                nm.createNotificationChannel(NotificationChannel(id, "Custom sound", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Messages from chats with their own notification sound"
+                    setSound(Uri.parse(uri), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                })
+            }
+        }
+        return id
     }
 
     fun permitted(ctx: Context): Boolean =
@@ -72,6 +91,13 @@ object Notifier {
             title = g.name + " · #" + (ch.name ?: "channel"); channelId = CH_MENTION; gid = g.id
         }
         ensureChannels(ctx)
+        val snd = Prefs.chatSound(ch.id)
+        val silent = Prefs.quietNow() || snd == "silent"
+        val useChannel = when {
+            silent -> CH_QUIET
+            snd.isNotEmpty() && Build.VERSION.SDK_INT >= 26 -> soundChannel(ctx, snd)
+            else -> channelId
+        }
         val text = if (Prefs.notifPreview) m.preview() else "New message"
         val key = ch.id
         val list = history.getOrPut(key) { ArrayList() }
@@ -80,13 +106,14 @@ object Notifier {
         while (list.size > 6) list.removeAt(0)
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build()).setConversationTitle(title).setGroupConversation(!ch.isDm || ch.type == 3)
         list.forEach { style.addMessage(it) }
-        val n = NotificationCompat.Builder(ctx, channelId)
+        val nb = NotificationCompat.Builder(ctx, useChannel)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(title).setContentText(m.author.name + ": " + text)
             .setStyle(style).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE)
-            .setPriority(NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(false)
+            .setPriority(if (silent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(false)
             .setContentIntent(openIntent(ctx, ch.id, if (ch.isDm) title else (ch.name ?: "chat"), gid, key.hashCode()))
-            .build()
+        if (silent) nb.setSilent(true) else if (snd.isNotEmpty() && Build.VERSION.SDK_INT < 26) nb.setSound(Uri.parse(snd))
+        val n = nb.build()
         try { NotificationManagerCompat.from(ctx).notify(key.hashCode(), n) } catch (e: SecurityException) { }
     }
 
