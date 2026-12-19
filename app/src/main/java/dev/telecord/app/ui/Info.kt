@@ -36,7 +36,8 @@ class FeedItem(val m: Message, val att: Attachment?, val url: String?, val title
 private val URL_RE = Regex("https?://[^\\s<>]+")
 
 /** Paged Discord search feed (same API calls the old JS shell used). */
-class Feed(val scopeId: String, val isGuild: Boolean, val channelId: String?, val kind: String, val query: String = "") {
+class Feed(val scopeId: String, val isGuild: Boolean, val channelId: String?, val kind: String, val query: String = "",
+           val authorId: String? = null, val afterMs: Long = 0L, val beforeMs: Long = 0L) {
     val items = mutableStateListOf<FeedItem>()
     var offset = 0
     var end by mutableStateOf(false)
@@ -55,6 +56,9 @@ class Feed(val scopeId: String, val isGuild: Boolean, val channelId: String?, va
             }
             if (channelId != null) p.add("channel_id" to channelId)
             if (query.isNotBlank()) p.add("content" to query)
+            if (authorId != null) p.add("author_id" to authorId)
+            if (afterMs > 0) p.add("min_id" to ((afterMs - DISCORD_EPOCH).coerceAtLeast(0L) shl 22).toString())
+            if (beforeMs > 0) p.add("max_id" to ((beforeMs - DISCORD_EPOCH).coerceAtLeast(0L) shl 22).toString())
             p.add("sort_by" to "timestamp"); p.add("sort_order" to "desc"); p.add("include_nsfw" to "true"); p.add("offset" to offset.toString())
             val r = Api.search(scopeId, isGuild, p)
             val groups = r.obj()?.a("messages")
@@ -258,7 +262,16 @@ fun SearchScreen(r: Route.Search) {
     val kinds = listOf("messages", "media", "links", "files", "music", "voice")
     val labels = listOf("Messages", "Media", "Links", "Files", "Music", "Voice")
     LaunchedEffect(q) { delay(450); applied = q }
-    val feed = remember(applied, tab) { Feed(r.scopeId, r.isGuild, r.channelId, kinds[tab], applied).also { if (applied.isNotBlank() || tab != 0) it.more(scope) } }
+    var author by remember { mutableStateOf<User?>(null) }
+    var after by remember { mutableLongStateOf(0L) }
+    var before by remember { mutableLongStateOf(0L) }
+    var pickAuthor by remember { mutableStateOf(false) }
+    var pickAfter by remember { mutableStateOf(false) }
+    var pickBefore by remember { mutableStateOf(false) }
+    val filtered = author != null || after > 0 || before > 0
+    val feed = remember(applied, tab, author?.id, after, before) {
+        Feed(r.scopeId, r.isGuild, r.channelId, kinds[tab], applied, author?.id, after, before).also { if (applied.isNotBlank() || tab != 0 || filtered) it.more(scope) }
+    }
     Column(Modifier.fillMaxSize().appBg()) {
         Row(Modifier.fillMaxWidth().background(tc.surface).statusBarsPadding().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { Nav.pop() }) { Icon(Icons.Filled.ArrowBack, null, tint = tc.text) }
@@ -271,7 +284,16 @@ fun SearchScreen(r: Route.Search) {
                     modifier = Modifier.clickable { tab = i }.padding(horizontal = 16.dp, vertical = 12.dp))
             }
         }
+        androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().background(tc.surface), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterChip(selected = author != null, onClick = { pickAuthor = true }, label = { Text(if (author != null) "From: " + author!!.name else "From", fontSize = 13.sp) }) }
+            item { FilterChip(selected = after > 0, onClick = { pickAfter = true }, label = { Text(if (after > 0) "After " + fmtDate(after) else "After date", fontSize = 13.sp) }) }
+            item { FilterChip(selected = before > 0, onClick = { pickBefore = true }, label = { Text(if (before > 0) "Before " + fmtDate(before) else "Before date", fontSize = 13.sp) }) }
+            if (filtered) item { AssistChip(onClick = { author = null; after = 0L; before = 0L }, label = { Text("Clear filters", fontSize = 13.sp) }) }
+        }
         Divider0()
+        if (pickAuthor) AuthorPicker(r, { author = it; pickAuthor = false }, { author = null; pickAuthor = false })
+        if (pickAfter) DateDialog(false, { after = it; pickAfter = false }, { after = 0L; pickAfter = false })
+        if (pickBefore) DateDialog(true, { before = it; pickBefore = false }, { before = 0L; pickBefore = false })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = navPad()) {
             items(feed.items.toList()) { fi ->
                 val m = fi.m
@@ -294,9 +316,59 @@ fun SearchScreen(r: Route.Search) {
                 }
             }
             item {
-                if (!feed.end && (applied.isNotBlank() || tab != 0)) { LaunchedEffect(feed.items.size) { feed.more(scope) }; Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = tc.accent) } }
-                else if (feed.items.isEmpty() && (applied.isNotBlank() || tab != 0)) Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { Text("No results", color = tc.sub) }
+                if (!feed.end && (applied.isNotBlank() || tab != 0 || filtered)) { LaunchedEffect(feed.items.size) { feed.more(scope) }; Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = tc.accent) } }
+                else if (feed.items.isEmpty() && (applied.isNotBlank() || tab != 0 || filtered)) Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { Text("No results", color = tc.sub) }
             }
         }
     }
+}
+
+/** pick who wrote the messages: members of a server are searched by name, a DM offers its two people */
+@Composable
+private fun AuthorPicker(r: Route.Search, onPick: (User) -> Unit, onDismiss: () -> Unit) {
+    val tc = LocalTC.current
+    var q by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<User>>(emptyList()) }
+    LaunchedEffect(q) {
+        if (!r.isGuild) {
+            val all = (Store.channel(r.scopeId)?.recipients ?: emptyList()) + listOfNotNull(Store.me)
+            hits = all.filter { q.isBlank() || it.name.contains(q, true) || it.username.contains(q, true) }
+        } else if (q.isNotBlank()) {
+            delay(300)
+            val resp = try { Api.searchMembers(r.scopeId, q) } catch (e: Exception) { null }
+            val ja = resp?.arr()
+            if (ja != null) hits = (0 until ja.length()).mapNotNull { n -> ja.optJSONObject(n)?.optJSONObject("user")?.let { parseUser(it) } }
+        } else hits = emptyList()
+    }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = tc.surface, title = { Text("Messages from") }, text = {
+        Column {
+            OutlinedTextField(q, { q = it }, label = { Text(if (r.isGuild) "Type a member name" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                items(hits) { u ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(u) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(u.avatarUrl(64), u.name, 34.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(u.name, color = tc.text, fontSize = 15.sp)
+                    }
+                }
+            }
+        }
+    }, confirmButton = {}, dismissButton = { TextButton(onClick = onDismiss) { Text("Remove filter") } })
+}
+
+/** calendar picker; the result is local midnight of the chosen day (or its last millisecond when [endOfDay]) */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateDialog(endOfDay: Boolean, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+    val st = rememberDatePickerState()
+    DatePickerDialog(onDismissRequest = onDismiss, confirmButton = {
+        TextButton(onClick = {
+            val sel = st.selectedDateMillis
+            if (sel == null) onDismiss() else {
+                val u = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
+                val c = java.util.Calendar.getInstance().apply { clear(); set(u.get(java.util.Calendar.YEAR), u.get(java.util.Calendar.MONTH), u.get(java.util.Calendar.DAY_OF_MONTH)) }
+                onPick(c.timeInMillis + if (endOfDay) 86_399_999L else 0L)
+            }
+        }) { Text("OK") }
+    }, dismissButton = { TextButton(onClick = onDismiss) { Text("Remove filter") } }) { DatePicker(st) }
 }
