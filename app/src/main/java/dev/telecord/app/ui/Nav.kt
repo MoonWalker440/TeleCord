@@ -3,6 +3,9 @@ package dev.telecord.app.ui
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import dev.telecord.app.data.Prefs
+import org.json.JSONObject
 
 sealed class Route {
     object Home : Route()
@@ -10,6 +13,7 @@ sealed class Route {
     object Archive : Route()
     object Profile : Route()
     object Marked : Route()
+    object Saved : Route()
     data class User(val uid: String, val gid: String?) : Route()
     object AddAccount : Route()
     data class Contacts(val group: Boolean) : Route()
@@ -42,11 +46,12 @@ object Nav {
             // screens that were only covered (e.g. by the media viewer) keep their position;
             // screens that were really left forget it
             when (r) {
-                is Route.Chat -> { chatStates.remove(r.cid); drafts.remove(r.cid) }
+                is Route.Chat -> chatStates.remove(r.cid)
                 is Route.GuildInfo -> clearInfo(r.gid + "|")
                 is Route.ChannelInfo -> clearInfo((r.gid ?: r.cid) + "|" + (if (r.gid != null) r.cid else ""))
                 is Route.Search -> { searchQ.remove(r.scopeId + "|" + r.channelId); searchTab.remove(r.scopeId + "|" + r.channelId) }
                 is Route.Archive -> archiveUnlocked = false
+                is Route.Settings -> settingsScroll.remove(r.page)
                 else -> {}
             }
         }
@@ -63,11 +68,44 @@ object Nav {
     val forumLists = HashMap<String, LazyListState>()
     val collapsedCats = androidx.compose.runtime.mutableStateListOf<String>()
     val chatStates = HashMap<String, LazyListState>()
-    val drafts = HashMap<String, String>()
+    val drafts = DraftStore
     val gridStates = HashMap<String, LazyGridState>()
     val feeds = HashMap<String, List<Feed>>()
     val infoTab = HashMap<String, Int>()
     val searchQ = HashMap<String, String>()
     val searchTab = HashMap<String, Int>()
     val videoPos = HashMap<String, Long>()
+    /** scroll position of each settings page, so coming back from a sub-page keeps your place */
+    val settingsScroll = HashMap<String, androidx.compose.foundation.ScrollState>()
+}
+
+/** unsent message text per chat: kept in memory (Compose state, so the chat list can show it) and saved to storage */
+object DraftStore {
+    private val map = mutableStateMapOf<String, String>()
+    private var loaded = false
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val saver = Runnable { save() }
+
+    private fun load() {
+        if (loaded) return
+        loaded = true
+        try {
+            val o = JSONObject(Prefs.str("drafts", "{}"))
+            for (k in o.keys()) { val v = o.optString(k); if (v.isNotBlank()) map[k] = v }
+        } catch (e: Exception) { }
+    }
+    operator fun get(cid: String): String? { load(); return map[cid] }
+    /** chats that currently have a draft */
+    val keys: Set<String> get() { load(); return map.keys }
+    operator fun set(cid: String, v: String) {
+        load()
+        if (v.isBlank()) { if (map.remove(cid) == null) return } else { if (map[cid] == v) return; map[cid] = v }
+        handler.removeCallbacks(saver); handler.postDelayed(saver, 600)
+    }
+    fun remove(cid: String) { set(cid, "") }
+    private fun save() {
+        val o = JSONObject()
+        for ((k, v) in map) o.put(k, v)
+        Prefs.put("drafts", o.toString())
+    }
 }
