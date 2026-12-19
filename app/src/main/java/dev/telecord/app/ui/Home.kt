@@ -46,11 +46,12 @@ import androidx.compose.ui.unit.sp
 import dev.telecord.app.data.*
 import dev.telecord.app.net.Api
 import dev.telecord.app.net.err
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 class HomeItem(
     val id: String, val isGuild: Boolean, val title: String, val icon: String?, val lastId: Long,
-    val unread: Int, val mentions: Int, val muted: Boolean, val pinned: Boolean = false
+    val unread: Int, val mentions: Int, val muted: Boolean, val pinned: Boolean = false, val bot: Boolean = false
 )
 
 private fun buildItems(): List<HomeItem> {
@@ -62,17 +63,26 @@ private fun buildItems(): List<HomeItem> {
     for (c in Store.dms.values) {
         val u = if (Store.unread(c)) 1 else 0
         val m = Store.mentions(c)
-        out.add(HomeItem(c.id, false, Store.dmTitle(c), Store.dmAvatar(c), snowflake(c.lastMessageId), maxOf(u, m), m, Store.isChannelMuted(c), c.id in pins))
+        out.add(HomeItem(c.id, false, Store.dmTitle(c), Store.dmAvatar(c), snowflake(c.lastMessageId), maxOf(u, m), m, Store.isChannelMuted(c), c.id in pins, c.type == 1 && c.recipients.firstOrNull()?.bot == true))
     }
     return out
 }
 
-private fun applyTab(all: List<HomeItem>, tab: FolderTab): List<HomeItem> = when (tab.type) {
-    "unread" -> all.filter { it.unread > 0 }
-    "servers" -> all.filter { it.isGuild }
-    "dms" -> all.filter { !it.isGuild }
-    "custom" -> all.filter { it.id in tab.ids }
-    else -> all
+private fun applyTab(all: List<HomeItem>, tab: FolderTab): List<HomeItem> {
+    val base = when (tab.type) {
+        "unread" -> all.filter { it.unread > 0 }
+        "servers" -> all.filter { it.isGuild }
+        "dms" -> all.filter { !it.isGuild }
+        "custom" -> all.filter { it.id in tab.ids }
+        else -> all
+    }
+    // optional extra filter of the folder
+    return when (tab.filter) {
+        "unread" -> base.filter { it.unread > 0 }
+        "mentions" -> base.filter { it.mentions > 0 }
+        "bots" -> base.filter { it.bot }
+        else -> base
+    }
 }
 
 /**
@@ -125,6 +135,7 @@ fun HomeScreen() {
     val tabs = remember(Prefs.str("tabs"), Prefs.hideAllTab) { Prefs.tabs().let { l -> if (Prefs.hideAllTab && l.size > 1) l.filter { it.type != "all" }.ifEmpty { l } else l } }
     val pager = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
     val tabIdx = pager.currentPage.coerceIn(0, tabs.size - 1)
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.drop(1).collect { haptic() } }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<String>() }
@@ -176,7 +187,7 @@ fun HomeScreen() {
                     val pill = Prefs.tabStyle == "pill"
                     Row(Modifier.padding(horizontal = if (pill) 4.dp else 0.dp, vertical = if (pill) 6.dp else 0.dp)
                         .then(if (pill) Modifier.clip(RoundedCornerShape(18.dp)).background(if (sel) tc.accent.copy(alpha = 0.18f) else Color.Transparent) else Modifier)
-                        .combinedClickable(onClick = { scope.launch { if (pager.currentPage != i) pager.animateScrollToPage(i); Nav.homeLists[t.id]?.animateScrollToItem(0) } }, onLongClick = { sortOpen = true })
+                        .combinedClickable(onClick = { haptic(); scope.launch { if (pager.currentPage != i) pager.animateScrollToPage(i); Nav.homeLists[t.id]?.animateScrollToItem(0) } }, onLongClick = { sortOpen = true })
                         .padding(horizontal = if (pill) 14.dp else 16.dp, vertical = if (pill) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,6 +280,7 @@ fun HomeScreen() {
                 if (Prefs.drawerDownloads) DrawerRow(Icons.Outlined.FileDownload, "Downloads") { closeDrawer(); Nav.push(Route.Downloads) }
                 if (Prefs.drawerArchive) DrawerRow(Icons.Outlined.Archive, "Archived Chats") { closeDrawer(); Nav.push(Route.Archive) }
                 if (Prefs.drawerFolders) DrawerRow(Icons.Outlined.Folder, "Chat Folders") { closeDrawer(); Nav.push(Route.Settings("folders")) }
+                DrawerRow(Icons.Outlined.Bookmarks, "Saved Messages") { closeDrawer(); Nav.push(Route.Saved) }
                 DrawerRow(Icons.Outlined.BookmarkBorder, "Marked messages") { closeDrawer(); Nav.push(Route.Marked) }
                 DrawerDivider()
                 DrawerRow(Icons.Outlined.Settings, "Settings") { closeDrawer(); Nav.push(Route.Settings("main")) }
@@ -356,7 +368,7 @@ fun HomeScreen() {
                     val tab = tabs[page.coerceIn(0, tabs.size - 1)]
                     val shown = remember(allItems, tab, query, Prefs.hideMuted, Prefs.unreadFirst, Prefs.sortMode) { pageItems(tab) }
                     val listState = Nav.homeLists.getOrPut(tab.id) { LazyListState() }
-                    val conn = remember(listState) { PullConn({ listState.canScrollBackward }, { Nav.push(Route.Archive) }) }
+                    val conn = remember(listState) { PullConn({ listState.canScrollBackward }, { haptic(true); Nav.push(Route.Archive) }) }
                     Box(Modifier.fillMaxSize()) {
                         if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Nothing here", color = tc.sub) }
                         else CompositionLocalProvider(LocalOverscrollConfiguration provides null) { ChatList(shown, listState, selected, Modifier.nestedScroll(conn)) }
@@ -382,7 +394,7 @@ fun HomeScreen() {
 @Composable
 fun ChatList(items: List<HomeItem>, state: LazyListState, selected: MutableList<String>, modifier: Modifier = Modifier) {
     LazyColumn(state = state, modifier = modifier.fillMaxSize(), contentPadding = if (Prefs.tabsBottom) PaddingValues(bottom = 8.dp) else navPad()) {
-        items(items, key = { (if (it.isGuild) "g" else "d") + it.id }) { it0 ->
+        items(items, key = { (if (it.isGuild) "g" else "d") + it.id }, contentType = { if (it.isGuild) 1 else 0 }) { it0 ->
             var dy by remember { mutableFloatStateOf(0f) }
             var rowH by remember { mutableIntStateOf(1) }
             val canDrag = it0.pinned && it0.id in selected
@@ -391,9 +403,10 @@ fun ChatList(items: List<HomeItem>, state: LazyListState, selected: MutableList<
                 val k = vis.indexOf(it0.id); val other = vis.getOrNull(k + dir) ?: return
                 val order = Prefs.pins.toMutableList()
                 val i1 = order.indexOf(it0.id); val i2 = order.indexOf(other)
-                if (i1 >= 0 && i2 >= 0) { order[i1] = other; order[i2] = it0.id; Prefs.pins = order }
+                if (i1 >= 0 && i2 >= 0) { order[i1] = other; order[i2] = it0.id; Prefs.pins = order; haptic() }
             }
-            ChatRow(it0, it0.id in selected, modifier = Modifier.onSizeChanged { sz -> rowH = maxOf(1, sz.height) }
+            val anim = if (Prefs.animSpeed > 0f && !canDrag) Modifier.animateItem() else Modifier
+            ChatRow(it0, it0.id in selected, modifier = anim.onSizeChanged { sz -> rowH = maxOf(1, sz.height) }
                 .offset { androidx.compose.ui.unit.IntOffset(0, dy.toInt()) }.zIndex(if (dy != 0f) 1f else 0f)
                 .pointerInput(canDrag) {
                     if (canDrag) detectDragGestures(onDragEnd = { dy = 0f }, onDragCancel = { dy = 0f }) { ch, d ->
@@ -404,7 +417,7 @@ fun ChatList(items: List<HomeItem>, state: LazyListState, selected: MutableList<
                 if (selected.isNotEmpty()) { if (it0.id in selected) selected.remove(it0.id) else selected.add(it0.id) }
                 else if (it0.isGuild) Nav.push(Route.Topics(it0.id))
                 else Nav.push(Route.Chat(it0.id, it0.title, null))
-            }, onLong = { if (it0.id in selected) selected.remove(it0.id) else selected.add(it0.id) })
+            }, onLong = { haptic(true); if (it0.id in selected) selected.remove(it0.id) else selected.add(it0.id) })
         }
     }
 }
@@ -430,6 +443,9 @@ private fun ChatRow(it: HomeItem, selected: Boolean, modifier: Modifier = Modifi
     LaunchedEffect(previewCid) { previewCid?.let { c -> Store.ensurePreview(c) } }
     LaunchedEffect(it.id) { if (!it.isGuild) Store.dms[it.id]?.let { c -> Store.ensureDm(c) } }
     val pm = previewCid?.let { c -> Store.preview(c) }
+    // unsent text of this chat (or of any channel of this server)
+    val draftCid: String? = if (it.isGuild) DraftStore.keys.firstOrNull { k -> Store.channel(k)?.guildId == it.id } else it.id
+    val draft: String? = draftCid?.let { c -> DraftStore[c] }
     val chName = if (it.isGuild) Store.guilds[it.id]?.visible?.firstOrNull { c -> c.id == previewCid }?.name else null
     val pad = if (Prefs.compactRows) 6.dp else 10.dp
     val av = if (Prefs.compactRows) 46.dp else 54.dp
@@ -461,7 +477,10 @@ private fun ChatRow(it: HomeItem, selected: Boolean, modifier: Modifier = Modifi
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val sub = androidx.compose.ui.text.buildAnnotatedString {
-                    if (pm != null) {
+                    if (draft != null) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFFE5534B))); append("Draft: "); pop()
+                        append(draft.replace('\n', ' ').trim().take(140))
+                    } else if (pm != null) {
                         if (it.isGuild || pm.author.id == Store.me?.id) {
                             pushStyle(androidx.compose.ui.text.SpanStyle(color = tc.accent)); append(if (pm.author.id == Store.me?.id) "You" else pm.author.name); pop(); append(": ")
                         }
