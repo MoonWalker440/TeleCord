@@ -28,7 +28,7 @@ private val DETAILS = listOf(
     Triple("GitHub", "MoonWalker440/TeleCord", "https://github.com/MoonWalker440/TeleCord"),
     Triple("App updates", "Telegram channel", "https://t.me/+uTaQ1xL9PPxkMjA9"),
     Triple("Made with", "Kotlin & love", null),
-    Triple("Version", "3.1.0", null),
+    Triple("Version", "3.3.0", null),
     Triple("Language", "Kotlin", null),
     Triple("Platform", "Android", null)
 )
