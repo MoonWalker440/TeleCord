@@ -21,7 +21,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -144,7 +150,7 @@ fun UserScreen(uid: String, gid: String?) {
                 }
             }
         }
-        if (bio.isNotBlank()) item { InfoRow(bio, "About", tc) }
+        if (bio.isNotBlank()) item { BioRow(bio, "About", tc) }
         item {
             Row(Modifier.fillMaxWidth().clickable { copyText("@$username"); toast("Username copied") }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -249,6 +255,45 @@ private fun CountRow(icon: ImageVector, label: String, count: String, tc: TC, on
         Icon(icon, null, tint = tc.text, modifier = Modifier.size(26.dp)); Spacer(Modifier.width(22.dp))
         Text(label, color = tc.text, fontSize = 19.sp, modifier = Modifier.weight(1f))
         Text(count, color = tc.accent, fontSize = 19.sp)
+    }
+}
+
+private val BIO_URL = Regex("https?://[^\\s<>\"]+|www\\.[^\\s<>\"]+")
+
+/** the "About" text of a profile: links are blue, tap opens them, long-press on a link copies it (anywhere else copies the text) */
+@Composable
+private fun BioRow(text: String, label: String, tc: TC) {
+    val blue = Color(0xFF5DA9FF)
+    val annotated = remember(text) {
+        buildAnnotatedString {
+            var pos = 0
+            for (m in BIO_URL.findAll(text)) {
+                if (m.range.first > pos) append(text.substring(pos, m.range.first))
+                var url = m.value; var tail = ""
+                while (url.isNotEmpty() && url.last() in ".,;:!?)\"'") { tail = url.last() + tail; url = url.dropLast(1) }
+                val full = if (url.startsWith("www.")) "https://$url" else url
+                pushStringAnnotation("URL", full)
+                pushStyle(SpanStyle(color = blue, textDecoration = TextDecoration.Underline)); append(url); pop()
+                pop(); append(tail)
+                pos = m.range.last + 1
+            }
+            if (pos < text.length) append(text.substring(pos))
+        }
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    fun linkAt(pos: androidx.compose.ui.geometry.Offset): String? {
+        val l = layout ?: return null
+        val off = l.getOffsetForPosition(pos)
+        return annotated.getStringAnnotations("URL", off, off).firstOrNull()?.item
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Text(annotated, color = tc.text, fontSize = 16.sp, onTextLayout = { layout = it }, modifier = Modifier.pointerInput(annotated) {
+            detectTapGestures(
+                onLongPress = { pos -> val u = linkAt(pos); if (u != null) { copyText(u); toast("Link copied") } else { copyText(text); toast("Copied") } },
+                onTap = { pos -> linkAt(pos)?.let { openUrl(it) } }
+            )
+        })
+        Text(label, color = tc.sub, fontSize = 14.sp)
     }
 }
 
