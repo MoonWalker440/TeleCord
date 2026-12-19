@@ -391,7 +391,7 @@ object Store {
     }
 
     private fun copyOf(m: Message) = Message(m.id, m.channelId, m.author, m.content, m.timestamp, m.edited, m.type, m.attachments, m.embeds,
-        m.reactions, m.stickers, m.ref, m.refId, m.mentionIds, m.mentionEveryone, m.deleted, m.pollQuestion)
+        m.reactions, m.stickers, m.ref, m.refId, m.mentionIds, m.mentionEveryone, m.deleted, m.pollQuestion, m.components, m.flags, m.appId)
 
     fun nowSnowflake(): Long = (System.currentTimeMillis() - 1420070400000L) shl 22
 
@@ -435,6 +435,21 @@ object Store {
             if (parsed.isNotEmpty() && previews[cid] == null) previews[cid] = parsed.first()
             tick++
         }
+    }
+
+    /** fetch the messages around an old message (used when a jump target is not loaded yet) */
+    suspend fun loadAround(cid: String, mid: String): Boolean {
+        val r = try { dev.telecord.app.net.Rest.call("GET", "/channels/$cid/messages?limit=50&around=$mid") } catch (e: Exception) { return false }
+        val raw = r.arr() ?: return false
+        if (!r.ok) return false
+        val l = list(cid)
+        val have = l.map { it.id }.toSet()
+        val parsed = (0 until raw.length()).mapNotNull { raw.optJSONObject(it) }.map { parseMessage(it) }.filter { it.id !in have }
+        parsed.forEach { users[it.author.id] = it.author }
+        l.addAll(parsed)
+        l.sortByDescending { snowflake(it.id) }
+        tick++
+        return true
     }
 
     fun loadOlder(cid: String) {
