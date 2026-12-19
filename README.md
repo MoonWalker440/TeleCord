@@ -49,6 +49,10 @@
 - ⬆️ Tap a tab to jump to the top; jump-to-latest button in every chat
 - 🖤 True AMOLED black theme, accent colours, Monet, chat themes and wallpapers (kept in full quality)
 - 🗑️ Delete useless DMs: select chats and tap the bin
+- 🔖 Saved Messages: a private notebook on your phone, plus "Save to Saved Messages" on any message
+- 🏷️ Folder filters: unread only, mentions only, bots only
+- ✏️ Drafts shown in red in the chat list
+- 📳 Haptic feedback (can be switched off) and animated list changes
 
 ### ✍️ Messaging
 - 😀 Emoji, 🖼️ GIF and 🎭 sticker picker (server emoji and stickers included)
@@ -57,6 +61,14 @@
 - ⏰ Schedule a message: hold the send button (cancel any time)
 - 🔒 Lock bar where you cannot send (announcements and similar)
 - 💬 Replies, edits, reactions, mentions, forwarding and multi-select
+- ✨ Jump with a glow: tapping a reply, a pinned message or a Discord message link scrolls to that message and makes its row glow so you can spot it
+- 🔗 Profile "About" links are blue, tap to open, hold to copy
+- 📌 Pinned messages bar at the top of a chat (tap to jump, cycle through pins)
+- 🔎 Search in a chat by sender, date range and type (media, links, files, music, voice)
+- 🎧 Voice message player with waveform, seeking and 1x / 1.5x / 2x speed
+- 🔗 Rich embeds: fields, footer and play button for video links
+- 🤖 Bot buttons and select menus, and slash commands with an option form
+- 🌙 Quiet hours and a notification sound per chat
 - 📊 Upload bubbles with a live progress percentage
 - 🔗 `#channel` links open the channel; Discord invite links can be joined from the chat
 
@@ -72,6 +84,7 @@
 - 🔔 Background notifications service
 - ✅ Captcha handling when joining servers (hCaptcha / reCAPTCHA)
 - 🔤 Custom font and many appearance options
+- 💾 Full backup and restore to a file: every setting, folders, pins, Saved Messages, plugins, wallpapers and font (never your login)
 
 ## 🗺️ Project structure
 
@@ -105,8 +118,8 @@ Telecord is an independent project, but it learned from and borrowed ideas from 
 | [Lampcord](https://github.com/l6t9/Lampcord) | l6t9 | App architecture, the Discord client identity used for requests, and the approach to solving Discord's captcha |
 | [entinyGram](https://github.com/entinyGram/android), [FAgram](https://github.com/FAgram), [Inugram](https://github.com/inugram) | Oleksii Kulinich (entinyGram) and the Inugram / FAgram authors | The Telegram-style look and many settings ideas |
 | Plus Messenger | Plus Messenger developers | Side drawer with banner, upload bubbles, coloured settings tiles, attach sheet |
-| Revenge | Revenge developers | Plugin and theme ideas |
-| Vendroid | Vendroid developers | The earlier WebView-based app this one grew from |
+| [Revenge](https://github.com/revenge-mod/Revenge) | Revenge developers | Plugin and theme ideas |
+| [Vendroid](https://github.com/Vencord/Vendroid) | Vendroid developers | The earlier WebView-based app this one grew from |
 | Telegram | Telegram FZ-LLC | Visual reference for chat, profile, topic and browser screens |
 
 Licence note: Lampcord is GPL-3.0 and entinyGram is MIT. Telecord reuses ideas and approaches, not copied source files. If you copy code directly from a GPL-3.0 project, the combined work has to follow that licence too.
@@ -120,4 +133,7 @@ Telecord is built with GitHub Actions. The app id is `dev.telecord.app`, it is s
 - 📞 Discord has no public API for voice or video calls in third-party clients, so "Call" opens the chat in the Discord app.
 - 👀 Discord has no real read receipts, so the blue double tick is inferred.
 - ⏰ Scheduled messages are sent by your phone, not by Discord, so the phone has to be on and online.
+- 🤖 Slash commands and bot buttons use Discord's interaction endpoints and may not work with every bot.
+- 🔖 Saved Messages live only on your phone (they are in the backup file).
+- 🌙 Quiet hours silence notifications, they do not stop messages arriving.
 - 🧩 Plugins written for Vencord, Revenge or Aliucord cannot run inside a native app. Telecord stores, switches and shares them only.
